@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>MewAI : Online AI Chatbot</title>
+<link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet"/>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"/>
+<style>
+.chat-container { scrollbar-width: thin; }
+.chat-container::-webkit-scrollbar { width: 6px; }
+.chat-container::-webkit-scrollbar-thumb { background-color: #c7d2fe; border-radius: 3px; }
+.fade-in { animation: fadeIn 0.3s ease-in; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+main { margin-top: 80px; margin-bottom: 80px; height: calc(100vh - 160px); overflow-y: auto; }
+.message-bubble { max-width: 80%; transition: transform 0.2s; }
+.message-bubble:hover { transform: scale(1.02); }
+.ai-bubble { background-color: #f3f4f6; border-radius: 18px 18px 18px 4px; }
+.user-bubble { background: linear-gradient(135deg, #ec4899, #8b5cf6); color: white; border-radius: 18px 18px 4px 18px; }
+.typing-animation span {
+display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #ec4899; margin: 0 2px;
+animation: typing 1.4s infinite ease-in-out;
+}
+.typing-animation span:nth-child(1) { animation-delay: 0s; }
+.typing-animation span:nth-child(2) { animation-delay: 0.2s; }
+.typing-animation span:nth-child(3) { animation-delay: 0.4s; }
+@keyframes typing { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(-6px); } }
+.message-timestamp { font-size: 0.7rem; opacity: 0.7; margin-top: 4px; text-align: right; }
+.model-tag { @apply inline-block px-2 py-0.5 text-xs rounded text-white bg-gradient-to-r from-pink-500 to-purple-600; }
+.ai-image { max-width: 100%; border-radius: 12px; margin-top: 10px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); cursor: pointer; transition: transform 0.3s; }
+.ai-image:hover { transform: scale(1.02); }
+.image-loading { display: flex; justify-content: center; align-items: center; height: 200px; background-color: #f3f4f6; border-radius: 12px; margin-top: 10px; }
+.spinner { width: 40px; height: 40px; border: 4px solid rgba(0,0,0,0.1); border-radius: 50%; border-top: 4px solid #ec4899; animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Completely hidden text */
+.hidden-text { display: none; }
+
+/* About modal style */
+#about-modal {
+background: rgba(0,0,0,0.6);
+backdrop-filter: blur(4px);
+}
+.about-content {
+background: white;
+max-width: 420px;
+border-radius: 16px;
+padding: 1.5rem;
+box-shadow: 0 20px 25px -5px rgba(0,0,0,0.2);
+}
+</style>
+</head>
+<body class="bg-gray-50 font-sans">
+
+<!-- Header -->
+<div class="bg-gradient-to-r from-pink-600 to-purple-600 text-white p-4 shadow-lg fixed top-0 left-0 right-0 z-50">
+<div class="container mx-auto flex justify-between items-center">
+<div class="flex items-center space-x-3">
+<img id="profile-img" src="https://cdn-icons-png.flaticon.com/512/8277/8277564.png" class="w-10 h-10 rounded-full cursor-pointer border-2 border-white shadow-md"/>
+<h1 id="profile-name" class="text-xl font-bold cursor-pointer">MewAI</h1>
+</div>
+<div class="flex items-center space-x-4">
+<button onclick="startNewChat()" class="hover:text-pink-200 transition" title="New Chat"><i class="fas fa-plus-circle text-xl"></i></button>
+<button onclick="toggleSettings()" class="hover:text-pink-200 transition" title="Settings"><i class="fas fa-cog text-xl"></i></button>
+</div>
+</div>
+</div>
+
+<!-- Chat Area -->
+<main class="smooth-scroll">
+<div id="chat-container" class="max-w-3xl mx-auto p-4 space-y-4 chat-container">
+<div class="text-center py-10"></div>
+</div>
+</main>
+
+<!-- Input Bar -->
+<div class="bg-white border-t p-4 fixed bottom-0 left-0 right-0 z-50 shadow-lg">
+<div class="max-w-3xl mx-auto flex space-x-2">
+<input id="message-input" type="text" placeholder="Type your message..." class="flex-1 border rounded-full py-3 px-5 focus:outline-none focus:ring-2 focus:ring-pink-500 shadow-sm" onkeypress="if(event.key==='Enter') sendMessage()"/>
+<button onclick="sendMessage()" class="bg-gradient-to-r from-pink-500 to-purple-600 text-white rounded-full p-3 w-12 h-12 flex items-center justify-center hover:opacity-90 transition shadow-lg">
+<i class="fas fa-paper-plane"></i>
+</button>
+</div>
+</div>
+
+<!-- Settings Modal -->
+<div id="settings-modal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center hidden z-50 overflow-y-auto">
+<div class="bg-white rounded-xl shadow-xl max-w-md w-full mx-4 my-8 max-h-[90vh] flex flex-col">
+<div class="flex justify-between items-center p-6 pb-4 border-b">
+<h2 class="text-xl font-semibold">AI Settings</h2>
+<button onclick="toggleSettings()" class="text-gray-500 hover:text-gray-700 text-2xl leading-none">×</button>
+</div>
+
+<div class="flex-1 overflow-y-auto px-6 py-4 space-y-5">
+<div>
+<label class="block text-sm font-medium text-gray-700">Cohere API Key</label>
+<input type="password" id="cohere-key" class="mt-1 block w-full border rounded-md py-2 px-3 focus:ring-pink-500 focus:border-pink-500" placeholder="Enter your Cohere API key"/>
+<p class="text-xs text-gray-500 mt-1">Get free key: <a href="https://dashboard.cohere.com/api-keys" target="_blank" class="text-pink-500 hover:underline">dashboard.cohere.com</a></p>
+</div>
+
+<div>
+<label class="block text-sm font-medium text-gray-700">AI Model <span class="model-tag">Free/Trial</span></label>
+<select id="ai-model" class="mt-1 block w-full border rounded-md py-2 px-3 focus:ring-pink-500 focus:border-pink-500"></select>
+</div>
+
+<div>
+<label class="block text-sm font-medium text-gray-700">Personality</label>
+<select id="personality" class="mt-1 block w-full border rounded-md py-2 px-3 focus:ring-pink-500 focus:border-pink-500">
+<option value="default">Default</option>
+<option value="friendly">Friendly</option>
+<option value="flirty">Flirty</option>
+</select>
+</div>
+
+<div>
+<label class="block text-sm font-medium text-gray-700">Language</label>
+<select id="response-language" class="mt-1 block w-full border rounded-md py-2 px-3 focus:ring-pink-500 focus:border-pink-500">
+<option value="en">English</option>
+<option value="hi">Hindi</option>
+</select>
+</div>
+
+<div>
+<label class="flex items-center text-sm font-medium text-gray-700">
+<input type="checkbox" id="enable-images" class="mr-2 rounded border-gray-300 text-pink-600 focus:ring-pink-500"/>
+Enable Image Generation
+</label>
+</div>
+
+<div>
+<label class="block text-sm font-medium text-gray-700">System Prompt</label>
+<textarea id="ai-instructions" rows="4" class="mt-1 block w-full border rounded-md py-2 px-3 focus:ring-pink-500 focus:border-pink-500" placeholder="These instructions will be combined with the selected personality and always guide the AI's responses."></textarea>
+<p class="text-xs text-gray-500 mt-1">Leave empty to use only the personality preset.</p>
+</div>
+
+<!-- About link added here -->
+<div class="pt-2">
+<button onclick="showAbout()" class="text-pink-600 hover:text-pink-800 font-medium flex items-center space-x-2">
+<i class="fas fa-info-circle"></i>
+<span>About MewAI</span>
+</button>
+</div>
+</div>
+
+<div class="p-6 pt-4 border-t">
+<button onclick="saveSettings()" class="w-full bg-gradient-to-r from-pink-500 to-purple-600 text-white py-3 rounded-md hover:opacity-90 transition font-medium">
+Save Settings
+</button>
+</div>
+</div>
+</div>
+
+<!-- About Modal -->
+<div id="about-modal" class="fixed inset-0 hidden flex items-center justify-center z-[60]">
+<div class="about-content">
+<div class="flex justify-between items-center mb-4">
+<h3 class="text-xl font-bold text-gray-800">About MewAI</h3>
+<button onclick="hideAbout()" class="text-gray-500 hover:text-gray-700 text-2xl">×</button>
+</div>
+
+<div class="space-y-4 text-gray-700 text-sm leading-relaxed">
+<p><strong>MewAI</strong> is a simple, beautiful online AI chatbot where you can ask anything, chat casually, or just vibe together 💕</p>
+
+<p><strong>Created by:</strong> Rhimon</p>
+
+<div>
+<p class="font-medium">How to use it?</p>
+<ol class="list-decimal pl-5 space-y-1 mt-2">
+<li>Go to <a href="https://dashboard.cohere.com/api-keys" target="_blank" class="text-pink-600 hover:underline">cohere.com dashboard</a></li>
+<li>Sign in / Sign up (free tier available)</li>
+<li>Create a new API key</li>
+<li>Copy the key and paste it in Settings → Cohere API Key</li>
+<li>Start chatting!</li>
+</ol>
+</div>
+
+<div class="pt-2 border-t border-gray-200">
+<p class="font-medium">Quick facts</p>
+<ul class="list-disc pl-5 space-y-1 mt-2 text-gray-600">
+<li>Powered by Cohere's latest Command models</li>
+<li>Supports image generation (Pollinations.ai)</li>
+<li>Multiple personalities & response languages</li>
+<li>Chat history saved in your browser</li>
+<li>Completely client-side (no server needed)</li>
+</ul>
+</div>
+
+<p class="text-center text-gray-500 text-xs pt-3">
+Made with ♡ • 2025
+</p>
+</div>
+</div>
+</div>
+
+<script>
+// ──────────────────────────────────────────────
+//  Your existing JavaScript (only added about functions)
+// ──────────────────────────────────────────────
+
+const FREE_MODELS = [
+{ id: "command-a-03-2025", name: "Command A (Latest & Strongest)" },
+{ id: "command-r-plus-08-2024", name: "Command R+ (Powerful)" },
+{ id: "command-r-08-2024", name: "Command R (Efficient)" }
+];
+
+const PERSONALITY_PROMPTS = {
+default: "You are a helpful and intelligent AI assistant.",
+friendly: "You are a warm, friendly, and cheerful assistant. Always be kind, positive, and casual in your responses.",
+flirty: " You are a charming, confident woman who engages in lighthearted, flirtation. Your tone is warm, teasing, and infused with genuine interest."
+};
+
+const PERSONALITY_IMAGE_STYLES = {
+default: "clean modern digital art",
+friendly: "warm colorful cartoon style",
+flirty: "highly detailed, clean photorealistic, blurred background, wide-angle scene"
+};
+
+let config = {
+cohereApiKey: '',
+aiModel: FREE_MODELS[0].id,
+personality: 'default',
+language: 'en',
+enableImages: false,
+instructions: '',
+profile: {
+name: 'MewAI',
+image: 'https://cdn-icons-png.flaticon.com/512/8277/8277564.png'
+},
+chatHistory: []
+};
+
+function init() {
+loadConfig();
+populateModels();
+setupEvents();
+setTimeout(() => addMessage('ai', 'Hi! How are you today? 💕'), 500);
+}
+
+function loadConfig() {
+const saved = localStorage.getItem('mewai_config');
+if (saved) {
+try {
+const parsed = JSON.parse(saved);
+config = { ...config, ...parsed };
+if (!Array.isArray(config.chatHistory)) config.chatHistory = [];
+} catch (e) { console.warn('Config load error:', e); }
+}
+updateUI();
+}
+
+function saveConfig() {
+localStorage.setItem('mewai_config', JSON.stringify(config));
+}
+
+function updateUI() {
+document.getElementById('profile-name').textContent = config.profile.name;
+document.getElementById('profile-img').src = config.profile.image || '';
+document.getElementById('cohere-key').value = config.cohereApiKey;
+document.getElementById('ai-model').value = config.aiModel;
+document.getElementById('personality').value = config.personality;
+document.getElementById('response-language').value = config.language;
+document.getElementById('enable-images').checked = config.enableImages;
+document.getElementById('ai-instructions').value = config.instructions;
+}
+
+function populateModels() {
+const select = document.getElementById('ai-model');
+select.innerHTML = '';
+FREE_MODELS.forEach(m => {
+const opt = document.createElement('option');
+opt.value = m.id;
+opt.textContent = m.name;
+select.appendChild(opt);
+});
+select.value = config.aiModel;
+}
+
+function setupEvents() {
+document.getElementById('profile-img').ondblclick = () => {
+const url = prompt('Enter new profile image URL:', config.profile.image);
+if (url && url.trim()) {
+config.profile.image = url.trim();
+document.getElementById('profile-img').src = config.profile.image;
+saveConfig();
+}
+};
+
+document.getElementById('profile-name').ondblclick = () => {
+const name = prompt('Enter new AI name:', config.profile.name);
+if (name && name.trim()) {
+config.profile.name = name.trim();
+document.getElementById('profile-name').textContent = config.profile.name;
+saveConfig();
+}
+};
+}
+
+function processMessageText(text) {
+text = text.replace(/\*\*([^*]+)\*\*/g, '<span class="hidden-text">$1</span>');
+text = text.replace(/\*([^*]+)\*/g, '<span class="hidden-text">$1</span>');
+text = text.replace(/'([^']+)'/g, '<span class="hidden-text">$1</span>');
+text = text.replace(/"([^"]+)"/g, '<span class="hidden-text">$1</span>');
+text = text.replace(/\|\|([\s\S]*?)\|\|/g, '<span class="hidden-text">$1</span>');
+return text;
+}
+
+async function sendMessage() {
+const input = document.getElementById('message-input');
+const msg = input.value.trim();
+if (!msg) return;
+
+addMessage('user', msg);
+input.value = '';
+showTyping(true);
+
+if (!config.cohereApiKey) {
+addMessage('ai', 'Please set your Cohere API key in Settings.');
+showTyping(false);
+return;
+}
+
+try {
+const response = await callCohere(msg);
+
+let imagePrompt = '';
+const promptMatch = response.match(/\|\|([\s\S]*?)\|\|/);
+if (promptMatch && promptMatch[1]) {
+imagePrompt = promptMatch[1].trim();
+}
+
+let displayText = response.replace(/\|\|[\s\S]*?\|\|/g, '').trim();
+const processedResponse = processMessageText(displayText);
+
+const msgId = addMessage('ai', processedResponse);
+
+config.chatHistory.push({ role: 'user', message: msg });
+config.chatHistory.push({ role: 'assistant', message: response });
+saveConfig();
+
+if (config.enableImages) {
+const finalPrompt = imagePrompt ||
+(displayText + ". " + (PERSONALITY_IMAGE_STYLES[config.personality] || '') + ", highly detailed, photorealistic photo");
+
+await generateAndAppendImage(finalPrompt, msgId);
+}
+} catch (err) {
+addMessage('ai', `Error: ${err.message || 'Failed to reach Cohere'}`);
+} finally {
+showTyping(false);
+}
+}
+
+async function callCohere(prompt) {
+let systemParts = [];
+
+if (PERSONALITY_PROMPTS[config.personality]) {
+systemParts.push(PERSONALITY_PROMPTS[config.personality]);
+}
+
+if (config.instructions && config.instructions.trim()) {
+systemParts.push(config.instructions.trim());
+}
+
+const langInstruction = config.language === 'hi'
+? "Always respond in Hinglish (mix of Hindi and Urdu dialogue). Use natural conversational style."
+: "Always respond in clear, natural English.";
+systemParts.push(langInstruction);
+
+if (config.enableImages) {
+systemParts.push(`
+After your normal response, always generate a highly detailed English-language image prompt that visually represents the highly detailed vivid scene, emotion, action, reaction or key elements described in this conversation.
+Put this image prompt inside || delimiters exactly like this:
+||your detailed image prompt here||
+Make it rich for highly detailed photorealistic image generation.
+Do NOT mention that you are adding a prompt or explain it. Keep the visible response completely natural.`);
+}
+
+const systemPrompt = systemParts.filter(part => part).join("\n\n").trim();
+
+let messages = [];
+if (systemPrompt) {
+messages.push({ role: "system", content: systemPrompt });
+}
+
+messages = messages.concat(config.chatHistory.map(h => ({
+role: h.role,
+content: h.message
+})));
+
+messages.push({ role: "user", content: prompt });
+
+const res = await fetch('https://api.cohere.com/v2/chat', {
+method: 'POST',
+headers: {
+'Authorization': `Bearer ${config.cohereApiKey}`,
+'Content-Type': 'application/json'
+},
+body: JSON.stringify({
+model: config.aiModel,
+messages: messages
+})
+});
+
+if (!res.ok) {
+const err = await res.json().catch(() => ({}));
+throw new Error(err.message || `HTTP ${res.status}`);
+}
+
+const data = await res.json();
+return data.message?.content?.[0]?.text?.trim() || "No response.";
+}
+
+function addMessage(sender, text) {
+const container = document.getElementById('chat-container');
+const msgId = `msg-${Date.now()}`;
+const div = document.createElement('div');
+div.id = msgId;
+div.className = `flex ${sender === 'user' ? 'justify-end' : 'justify-start'} fade-in`;
+
+const bubble = document.createElement('div');
+bubble.className = `message-bubble px-4 py-3 ${sender === 'user' ? 'user-bubble' : 'ai-bubble'}`;
+bubble.innerHTML = `
+<div class="text-content">${text.replace(/\n/g, '<br>')}</div>
+<div class="message-timestamp">${new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}</div>
+<div id="img-${msgId}" class="image-loading" style="display:none;"><div class="spinner"></div></div>
+`;
+div.appendChild(bubble);
+container.appendChild(div);
+container.scrollTop = container.scrollHeight;
+return msgId;
+}
+
+async function generateAndAppendImage(imagePrompt, msgId) {
+const placeholder = document.getElementById(`img-${msgId}`);
+placeholder.style.display = 'flex';
+
+try {
+let fullPrompt = imagePrompt;
+const faceImageUrl = config.profile.image || '';
+if (faceImageUrl) {
+fullPrompt += `, same exact face from this reference photo, identical facial features, eye shape, nose shape, chin shape, skin tone: ${faceImageUrl}`;
+}
+fullPrompt += `, consistent character, highly detailed, professional realistic photo, sharp focus`;
+
+const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(fullPrompt)}?width=1024&height=1024`;
+
+const resp = await fetch(url);
+if (!resp.ok) throw new Error('Image generation failed');
+
+const blob = await resp.blob();
+const imgUrl = URL.createObjectURL(blob);
+
+const img = document.createElement('img');
+img.src = imgUrl;
+img.alt = "AI Generated Image";
+img.className = 'ai-image';
+img.onclick = () => window.open(imgUrl, '_blank');
+
+placeholder.innerHTML = '';
+placeholder.appendChild(img);
+placeholder.className = '';
+placeholder.style.display = 'block';
+} catch (e) {
+placeholder.innerHTML = '<p class="text-red-500 text-sm">Image generation failed</p>';
+}
+}
+
+function showTyping(show) {
+const existing = document.getElementById('typing');
+if (existing) existing.remove();
+if (!show) return;
+
+const div = document.createElement('div');
+div.id = 'typing';
+div.className = 'flex justify-start fade-in';
+div.innerHTML = `<div class="message-bubble px-4 py-3 ai-bubble"><div class="typing-animation"><span></span><span></span><span></span></div></div>`;
+document.getElementById('chat-container').appendChild(div);
+document.getElementById('chat-container').scrollTop = document.getElementById('chat-container').scrollHeight;
+}
+
+function toggleSettings() {
+document.getElementById('settings-modal').classList.toggle('hidden');
+if (!document.getElementById('settings-modal').classList.contains('hidden')) {
+updateUI();
+}
+}
+
+function saveSettings() {
+config.cohereApiKey = document.getElementById('cohere-key').value.trim();
+config.aiModel = document.getElementById('ai-model').value;
+config.personality = document.getElementById('personality').value;
+config.language = document.getElementById('response-language').value;
+config.enableImages = document.getElementById('enable-images').checked;
+config.instructions = document.getElementById('ai-instructions').value.trim();
+saveConfig();
+toggleSettings();
+}
+
+function startNewChat() {
+document.getElementById('chat-container').innerHTML = `
+<div class="text-center py-10">
+Welcome To MewAI 💕
+</div>`;
+config.chatHistory = [];
+saveConfig();
+}
+
+// ─── About Modal Controls ───
+function showAbout() {
+document.getElementById('about-modal').classList.remove('hidden');
+}
+
+function hideAbout() {
+document.getElementById('about-modal').classList.add('hidden');
+}
+
+init();
+</script>
+</body>
+</html>
